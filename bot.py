@@ -41,6 +41,16 @@ def iniciar_web():
     servidor = HTTPServer(("0.0.0.0", puerto), ServidorWeb)
     servidor.serve_forever()
 
+async def es_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    mensaje = update.message
+    if not mensaje:
+        return False
+    # Permitir si escribe en modo administradora anónima
+    if mensaje.sender_chat and mensaje.sender_chat.id == GRUPO_ID:
+        return True
+    usuario = await context.bot.get_chat_member(GRUPO_ID, mensaje.from_user.id)
+    return usuario.status in ["administrator", "creator"]
+
 async def ver_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje:
@@ -59,9 +69,7 @@ async def borrar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not mensaje or mensaje.chat_id != GRUPO_ID:
         return
 
-    # Verificar que quien escribe sea administrador del grupo
-    usuario = await context.bot.get_chat_member(GRUPO_ID, mensaje.from_user.id)
-    if usuario.status not in ["administrator", "creator"]:
+    if not await es_admin(update, context):
         await mensaje.reply_text("⛔ Solo las administradoras pueden borrar libros de la base de datos.")
         return
 
@@ -76,6 +84,39 @@ async def borrar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await mensaje.reply_text(f"🗑️ Listo: se eliminaron {resultado.deleted_count} registro(s) que coincidían con '{termino}'.")
     else:
         await mensaje.reply_text(f"❌ No encontré ningún libro guardado con '{termino}'.")
+
+async def limpiar_duplicados(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje or mensaje.chat_id != GRUPO_ID:
+        return
+
+    if not await es_admin(update, context):
+        await mensaje.reply_text("⛔ Solo las administradoras pueden usar este comando.")
+        return
+
+    # Obtener todos los libros ordenados del más reciente al más antiguo
+    todos = list(coleccion_libros.find().sort("mensaje_id", -1))
+    vistos = set()
+    ids_a_borrar = []
+    titulos_repetidos = set()
+
+    for libro in todos:
+        clave = libro.get("titulo", "").strip().lower()
+        if clave in vistos:
+            ids_a_borrar.append(libro["_id"])
+            titulos_repetidos.add(libro.get("titulo", clave))
+        else:
+            vistos.add(clave)
+
+    if ids_a_borrar:
+        coleccion_libros.delete_many({"_id": {"$in": ids_a_borrar}})
+        lista_nombres = "\n• ".join(list(titulos_repetidos)[:15])
+        await mensaje.reply_text(
+            f"🧹 Limpieza completada: eliminé {len(ids_a_borrar)} copia(s) duplicada(s) y conservé los enlaces más recientes.\n\n"
+            f"📚 Libros que estaban repetidos:\n• {lista_nombres}"
+        )
+    else:
+        await mensaje.reply_text("✅ Tu biblioteca está limpia: no hay ningún libro duplicado en la base de datos.")
 
 async def bienvenida_nuevo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
@@ -149,6 +190,7 @@ def main():
     app.add_handler(CommandHandler("id", ver_id))
     app.add_handler(CommandHandler("ayuda", enviar_ayuda))
     app.add_handler(CommandHandler("borrar", borrar_libro))
+    app.add_handler(CommandHandler("duplicados", limpiar_duplicados))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, bienvenida_nuevo))
     app.add_handler(MessageHandler(filters.Document.ALL, indexar_libro))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_libro))
