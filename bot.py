@@ -49,7 +49,7 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id_limpio = str(GRUPO_ID).replace("-100", "")
         tema_id = mensaje.message_thread_id or 1
-        base_tg = "https://t.me" + "c/"
+        base_tg = "https://t.me" + "/c/"
         enlace_directo = f"{base_tg}{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
