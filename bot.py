@@ -72,7 +72,7 @@ async def buscar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     consulta = mensaje.text.strip().lower()
-    if len(consulta) < 3:
+    if len(consulta) < 4:
         return
 
     resultados = list(coleccion_libros.find({"busqueda": {"$regex": consulta}}).limit(5))
@@ -86,6 +86,10 @@ async def buscar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await mensaje.reply_text(
             f"📚 Encontré estos libros para {mensaje.text}:",
             reply_markup=teclado
+        )
+    else:
+        await mensaje.reply_text(
+            f"❌ No encontré '{mensaje.text}' en la biblioteca todavía. Verifica que esté bien escrito o espera a que la administradora lo suba."
         )
 
 def main():
