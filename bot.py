@@ -54,6 +54,29 @@ async def enviar_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await mensaje.reply_text(MENSAJE_GUIA)
 
+async def borrar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje or mensaje.chat_id != GRUPO_ID:
+        return
+
+    # Verificar que quien escribe sea administrador del grupo
+    usuario = await context.bot.get_chat_member(GRUPO_ID, mensaje.from_user.id)
+    if usuario.status not in ["administrator", "creator"]:
+        await mensaje.reply_text("⛔ Solo las administradoras pueden borrar libros de la base de datos.")
+        return
+
+    if not context.args:
+        await mensaje.reply_text("⚠️ Escribe el nombre del libro que quieres borrar.\nEjemplo: /borrar Alluring")
+        return
+
+    termino = " ".join(context.args).strip().lower()
+    resultado = coleccion_libros.delete_many({"busqueda": {"$regex": termino}})
+
+    if resultado.deleted_count > 0:
+        await mensaje.reply_text(f"🗑️ Listo: se eliminaron {resultado.deleted_count} registro(s) que coincidían con '{termino}'.")
+    else:
+        await mensaje.reply_text(f"❌ No encontré ningún libro guardado con '{termino}'.")
+
 async def bienvenida_nuevo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje or mensaje.chat_id != GRUPO_ID:
@@ -125,6 +148,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("id", ver_id))
     app.add_handler(CommandHandler("ayuda", enviar_ayuda))
+    app.add_handler(CommandHandler("borrar", borrar_libro))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, bienvenida_nuevo))
     app.add_handler(MessageHandler(filters.Document.ALL, indexar_libro))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_libro))
