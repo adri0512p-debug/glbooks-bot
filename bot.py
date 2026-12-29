@@ -2,7 +2,7 @@ import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, MessageHandler, filters, ContextTypes
+from telegram.ext import Application, MessageHandler, CommandHandler, filters, ContextTypes
 from pymongo import MongoClient
 
 TOKEN = os.environ.get("BOT_TOKEN")
@@ -29,6 +29,13 @@ def iniciar_web():
     servidor = HTTPServer(("0.0.0.0", puerto), ServidorWeb)
     servidor.serve_forever()
 
+async def ver_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje:
+        return
+    tema = mensaje.message_thread_id or 1
+    await mensaje.reply_text(f"GRUPO_ID: `{mensaje.chat_id}`\nTEMA_CHAT_ID: `{tema}`", parse_mode="Markdown")
+
 async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje or mensaje.chat_id != GRUPO_ID:
@@ -41,7 +48,7 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id_limpio = str(GRUPO_ID).replace("-100", "")
         tema_id = mensaje.message_thread_id or 1
-        enlace_directo = f"https://t.me{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
+        enlace_directo = f"https://t.me/c/{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
             {"mensaje_id": mensaje.message_id},
@@ -83,6 +90,7 @@ async def buscar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def main():
     threading.Thread(target=iniciar_web, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("id", ver_id))
     app.add_handler(MessageHandler(filters.Document.ALL, indexar_libro))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_libro))
     app.run_polling()
