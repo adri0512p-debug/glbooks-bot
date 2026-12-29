@@ -34,7 +34,7 @@ async def ver_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not mensaje:
         return
     tema = mensaje.message_thread_id or 1
-    await mensaje.reply_text(f"GRUPO_ID: `{mensaje.chat_id}`\nTEMA_CHAT_ID: `{tema}`", parse_mode="Markdown")
+    await mensaje.reply_text(f"GRUPO_ID: {mensaje.chat_id}\nTEMA_CHAT_ID: {tema}")
 
 async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
@@ -48,7 +48,7 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id_limpio = str(GRUPO_ID).replace("-100", "")
         tema_id = mensaje.message_thread_id or 1
-        enlace_directo = f"https://t.me/c/{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
+        enlace_directo = f"https://t.me{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
             {"mensaje_id": mensaje.message_id},
@@ -82,9 +82,8 @@ async def buscar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         teclado = InlineKeyboardMarkup(botones)
         await mensaje.reply_text(
-            f"📚 Encontré estos libros para **{mensaje.text}**:",
-            reply_markup=teclado,
-            parse_mode="Markdown"
+            f"📚 Encontré estos libros para {mensaje.text}:",
+            reply_markup=teclado
         )
 
 def main():
