@@ -20,6 +20,10 @@ class ServidorWeb(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"GLBOOKS funcionando")
 
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
 def iniciar_web():
     puerto = int(os.environ.get("PORT", 10000))
     servidor = HTTPServer(("0.0.0.0", puerto), ServidorWeb)
@@ -37,7 +41,7 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id_limpio = str(GRUPO_ID).replace("-100", "")
         tema_id = mensaje.message_thread_id or 1
-        enlace_directo = f"https://t.me/c/{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
+        enlace_directo = f"https://t.me{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
             {"mensaje_id": mensaje.message_id},
