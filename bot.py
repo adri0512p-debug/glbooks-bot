@@ -15,6 +15,17 @@ cliente = MongoClient(MONGO_URL, tlsCAFile=certifi.where())
 db = cliente["biblioteca_gl"]
 coleccion_libros = db["libros"]
 
+MENSAJE_GUIA = (
+    "📚 ¡Bienvenid@ a la biblioteca GL NOVELS! 🏳️‍🌈\n\n"
+    "🤖 Soy GLBOOKS, el bot asistente del grupo. Así es como puedes pedir tus libros:\n\n"
+    "1️⃣ Entra únicamente al tema abierto # 📚CHAT📚.\n"
+    "2️⃣ Escribe el título del libro o el nombre de la autora (mínimo 4 letras, sin usar /).\n"
+    "3️⃣ Te responderé al instante con un botón azul (📥) que te llevará directo al archivo en su apartado correspondiente.\n\n"
+    "💡 Consejos para buscar mejor:\n"
+    "• Escribe una palabra clave del título (ejemplo: Alluring en vez de frases largas).\n"
+    "• Si aún no está disponible, te avisaré para que la administradora lo tenga en cuenta."
+)
+
 class ServidorWeb(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -36,6 +47,23 @@ async def ver_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     tema = mensaje.message_thread_id or 1
     await mensaje.reply_text(f"GRUPO_ID: {mensaje.chat_id}\nTEMA_CHAT_ID: {tema}")
+
+async def enviar_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje:
+        return
+    await mensaje.reply_text(MENSAJE_GUIA)
+
+async def bienvenida_nuevo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje or mensaje.chat_id != GRUPO_ID:
+        return
+    if mensaje.new_chat_members:
+        await context.bot.send_message(
+            chat_id=GRUPO_ID,
+            message_thread_id=TEMA_CHAT_ID,
+            text=MENSAJE_GUIA
+        )
 
 async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
@@ -96,6 +124,8 @@ def main():
     threading.Thread(target=iniciar_web, daemon=True).start()
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("id", ver_id))
+    app.add_handler(CommandHandler("ayuda", enviar_ayuda))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, bienvenida_nuevo))
     app.add_handler(MessageHandler(filters.Document.ALL, indexar_libro))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_libro))
     app.run_polling()
