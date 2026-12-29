@@ -1,5 +1,6 @@
 import os
 import threading
+import certifi
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application, MessageHandler, CommandHandler, filters, ContextTypes
@@ -10,7 +11,7 @@ MONGO_URL = os.environ.get("MONGO_URL")
 GRUPO_ID = int(os.environ.get("GRUPO_ID"))
 TEMA_CHAT_ID = int(os.environ.get("TEMA_CHAT_ID"))
 
-cliente = MongoClient(MONGO_URL)
+cliente = MongoClient(MONGO_URL, tlsCAFile=certifi.where())
 db = cliente["biblioteca_gl"]
 coleccion_libros = db["libros"]
 
@@ -48,7 +49,8 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         chat_id_limpio = str(GRUPO_ID).replace("-100", "")
         tema_id = mensaje.message_thread_id or 1
-        enlace_directo = f"https://t.me{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
+        base_tg = "https://t.me" + "c/"
+        enlace_directo = f"{base_tg}{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
             {"mensaje_id": mensaje.message_id},
