@@ -248,3 +248,50 @@ async def buscar_contenido(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     tema_actual = mensaje.message_thread_id or 1
+    consulta = mensaje.text.strip().lower()
+
+    if tema_actual == TEMA_CHAT_ID:
+        if len(consulta) < 4:
+            return
+        resultados = list(coleccion_libros.find({"busqueda": {"$regex": consulta}}).limit(5))
+        if resultados:
+            botones = [[InlineKeyboardButton(text=f"📥 {libro['titulo']}", url=libro['enlace'])] for libro in resultados]
+            await mensaje.reply_text(
+                f"📚 Encontré estos libros para {mensaje.text}:",
+                reply_markup=InlineKeyboardMarkup(botones)
+            )
+        else:
+            await mensaje.reply_text(
+                f"❌ No encontré '{mensaje.text}' en la biblioteca todavía. Verifica que esté bien escrito o espera a que la administradora lo suba."
+            )
+
+    elif tema_actual == TEMA_CHAT_SERIES_ID:
+        if len(consulta) < 3:
+            return
+        resultados = list(coleccion_series.find({"busqueda": {"$regex": consulta}}).limit(5))
+        if resultados:
+            botones = [[InlineKeyboardButton(text=f"🎬 {serie['titulo']}", url=serie['enlace'])] for serie in resultados]
+            await mensaje.reply_text(
+                f"🎬 Encontré estas series para {mensaje.text}:",
+                reply_markup=InlineKeyboardMarkup(botones)
+            )
+        else:
+            await mensaje.reply_text(
+                f"❌ No encontré la serie '{mensaje.text}' todavía. Verifica el nombre o espera a que la administradora la suba."
+            )
+
+def main():
+    threading.Thread(target=iniciar_web, daemon=True).start()
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("id", ver_id))
+    app.add_handler(CommandHandler("ayuda", enviar_ayuda))
+    app.add_handler(CommandHandler("serie", registrar_serie_manual))
+    app.add_handler(CommandHandler("borrar", borrar_libro))
+    app.add_handler(CommandHandler("duplicados", limpiar_duplicados))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, bienvenida_nuevo))
+    app.add_handler(MessageHandler(filters.Document.ALL | filters.VIDEO, indexar_contenido))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_contenido))
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
