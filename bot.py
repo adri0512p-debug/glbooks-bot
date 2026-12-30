@@ -1,4 +1,5 @@
 import os
+import re
 import threading
 import certifi
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -11,9 +12,13 @@ MONGO_URL = os.environ.get("MONGO_URL")
 GRUPO_ID = int(os.environ.get("GRUPO_ID"))
 TEMA_CHAT_ID = int(os.environ.get("TEMA_CHAT_ID"))
 
+TEMA_SUBIDA_SERIES_ID = 1819
+TEMA_CHAT_SERIES_ID = 1821
+
 cliente = MongoClient(MONGO_URL, tlsCAFile=certifi.where())
 db = cliente["biblioteca_gl"]
 coleccion_libros = db["libros"]
+coleccion_series = db["series"]
 
 MENSAJE_GUIA = (
     "📚 ¡Bienvenid@ a la biblioteca GL NOVELS! 🏳️‍🌈\n\n"
@@ -24,6 +29,14 @@ MENSAJE_GUIA = (
     "💡 Consejos para buscar mejor:\n"
     "• Escribe una palabra clave del título (ejemplo: Alluring en vez de frases largas).\n"
     "• Si aún no está disponible, te avisaré para que la administradora lo tenga en cuenta."
+)
+
+MENSAJE_GUIA_SERIES = (
+    "🎬 ¡Bienvenid@ a la sección de SERIES GL! 🏳️‍🌈\n\n"
+    "🤖 Soy GLBOOKS, así es como puedes pedir tus series aquí:\n\n"
+    "1️⃣ Escribe el nombre de la serie (mínimo 3 letras, sin usar /).\n"
+    "2️⃣ Te responderé con un botón azul (🎬) que te llevará directo al Capítulo 1 en el tema # GL SERIES.\n"
+    "3️⃣ Desde allí solo desliza hacia abajo para ver todos los episodios en orden."
 )
 
 class ServidorWeb(BaseHTTPRequestHandler):
@@ -41,11 +54,20 @@ def iniciar_web():
     servidor = HTTPServer(("0.0.0.0", puerto), ServidorWeb)
     servidor.serve_forever()
 
+def extraer_titulo_serie(texto: str) -> str:
+    patron = r"(?i)\b(?:ep\.?|episodio|cap\.?|cap[ií]tulo|1x)\s*0?1\b"
+    partes = re.split(patron, texto, maxsplit=1)
+    titulo_limpio = partes[0].strip(" -–—:|[]()")
+    return titulo_limpio if titulo_limpio else texto[:50].strip()
+
+def es_primer_episodio(texto: str) -> bool:
+    patron = r"(?i)\b(?:ep\.?|episodio|cap\.?|cap[ií]tulo|1x)\s*0?1\b"
+    return bool(re.search(patron, texto))
+
 async def es_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     mensaje = update.message
     if not mensaje:
         return False
-    # Permitir si escribe en modo administradora anónima
     if mensaje.sender_chat and mensaje.sender_chat.id == GRUPO_ID:
         return True
     usuario = await context.bot.get_chat_member(GRUPO_ID, mensaje.from_user.id)
@@ -62,7 +84,50 @@ async def enviar_ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje:
         return
-    await mensaje.reply_text(MENSAJE_GUIA)
+    tema_actual = mensaje.message_thread_id or 1
+    if tema_actual == TEMA_CHAT_SERIES_ID:
+        await mensaje.reply_text(MENSAJE_GUIA_SERIES)
+    else:
+        await mensaje.reply_text(MENSAJE_GUIA)
+
+async def registrar_serie_manual(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    mensaje = update.message
+    if not mensaje or mensaje.chat_id != GRUPO_ID:
+        return
+
+    if not await es_admin(update, context):
+        await mensaje.reply_text("⛔ Solo las administradoras pueden usar este comando.")
+        return
+
+    if not mensaje.reply_to_message:
+        await mensaje.reply_text("⚠️ Responde al mensaje del Capítulo 1 de la serie usando /serie (o /serie Nombre de la Serie).")
+        return
+
+    msg_objetivo = mensaje.reply_to_message
+    texto_base = " ".join(context.args).strip() if context.args else (msg_objetivo.caption or (msg_objetivo.document.file_name if msg_objetivo.document else ""))
+
+    if not texto_base:
+        await mensaje.reply_text("⚠️ Ese mensaje no tiene descripción. Escribe el nombre junto al comando, ejemplo: /serie Blank")
+        return
+
+    titulo = extraer_titulo_serie(texto_base)
+    chat_id_limpio = str(GRUPO_ID).replace("-100", "")
+    tema_id = msg_objetivo.message_thread_id or TEMA_SUBIDA_SERIES_ID
+    base_tg = "https://t.me" + "/c/"
+    enlace_directo = f"{base_tg}{chat_id_limpio}/{tema_id}/{msg_objetivo.message_id}"
+
+    coleccion_series.update_one(
+        {"titulo_clave": titulo.lower()},
+        {"$set": {
+            "mensaje_id": msg_objetivo.message_id,
+            "titulo": titulo,
+            "titulo_clave": titulo.lower(),
+            "busqueda": f"{titulo} {texto_base}".lower(),
+            "enlace": enlace_directo
+        }},
+        upsert=True
+    )
+    await mensaje.reply_text(f"✅ Serie guardada: 🎬 {titulo} apunta ahora a ese episodio.")
 
 async def borrar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
@@ -70,20 +135,27 @@ async def borrar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     if not await es_admin(update, context):
-        await mensaje.reply_text("⛔ Solo las administradoras pueden borrar libros de la base de datos.")
+        await mensaje.reply_text("⛔ Solo las administradoras pueden borrar registros de la base de datos.")
         return
 
     if not context.args:
-        await mensaje.reply_text("⚠️ Escribe el nombre del libro que quieres borrar.\nEjemplo: /borrar Alluring")
+        await mensaje.reply_text("⚠️ Escribe el nombre que quieres borrar.\nEjemplo: /borrar Alluring")
         return
 
     termino = " ".join(context.args).strip().lower()
-    resultado = coleccion_libros.delete_many({"busqueda": {"$regex": termino}})
+    tema_actual = mensaje.message_thread_id or 1
+
+    if tema_actual in [TEMA_CHAT_SERIES_ID, TEMA_SUBIDA_SERIES_ID]:
+        resultado = coleccion_series.delete_many({"busqueda": {"$regex": termino}})
+        tipo = "serie(s)"
+    else:
+        resultado = coleccion_libros.delete_many({"busqueda": {"$regex": termino}})
+        tipo = "libro(s)"
 
     if resultado.deleted_count > 0:
-        await mensaje.reply_text(f"🗑️ Listo: se eliminaron {resultado.deleted_count} registro(s) que coincidían con '{termino}'.")
+        await mensaje.reply_text(f"🗑️ Listo: se eliminaron {resultado.deleted_count} {tipo} que coincidían con '{termino}'.")
     else:
-        await mensaje.reply_text(f"❌ No encontré ningún libro guardado con '{termino}'.")
+        await mensaje.reply_text(f"❌ No encontré ningún registro guardado con '{termino}'.")
 
 async def limpiar_duplicados(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
@@ -94,7 +166,6 @@ async def limpiar_duplicados(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await mensaje.reply_text("⛔ Solo las administradoras pueden usar este comando.")
         return
 
-    # Obtener todos los libros ordenados del más reciente al más antiguo
     todos = list(coleccion_libros.find().sort("mensaje_id", -1))
     vistos = set()
     ids_a_borrar = []
@@ -129,20 +200,37 @@ async def bienvenida_nuevo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text=MENSAJE_GUIA
         )
 
-async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def indexar_contenido(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje or mensaje.chat_id != GRUPO_ID:
         return
 
-    if mensaje.document:
+    tema_id = mensaje.message_thread_id or 1
+    chat_id_limpio = str(GRUPO_ID).replace("-100", "")
+    base_tg = "https://t.me" + "/c/"
+    enlace_directo = f"{base_tg}{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
+
+    if tema_id == TEMA_SUBIDA_SERIES_ID and (mensaje.video or mensaje.document):
+        descripcion = mensaje.caption or (mensaje.document.file_name if mensaje.document else "")
+        if descripcion and es_primer_episodio(descripcion):
+            titulo = extraer_titulo_serie(descripcion)
+            coleccion_series.update_one(
+                {"titulo_clave": titulo.lower()},
+                {"$set": {
+                    "mensaje_id": mensaje.message_id,
+                    "titulo": titulo,
+                    "titulo_clave": titulo.lower(),
+                    "busqueda": f"{titulo} {descripcion}".lower(),
+                    "enlace": enlace_directo
+                }},
+                upsert=True
+            )
+        return
+
+    if mensaje.document and tema_id != TEMA_SUBIDA_SERIES_ID:
         nombre_archivo = mensaje.document.file_name or ""
         descripcion = mensaje.caption or ""
         texto_busqueda = f"{nombre_archivo} {descripcion}".lower()
-
-        chat_id_limpio = str(GRUPO_ID).replace("-100", "")
-        tema_id = mensaje.message_thread_id or 1
-        base_tg = "https://t.me" + "/c/"
-        enlace_directo = f"{base_tg}{chat_id_limpio}/{tema_id}/{mensaje.message_id}"
 
         coleccion_libros.update_one(
             {"mensaje_id": mensaje.message_id},
@@ -154,47 +242,9 @@ async def indexar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
             upsert=True
         )
 
-async def buscar_libro(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def buscar_contenido(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = update.message
     if not mensaje or not mensaje.text or mensaje.chat_id != GRUPO_ID:
         return
 
     tema_actual = mensaje.message_thread_id or 1
-    if tema_actual != TEMA_CHAT_ID:
-        return
-
-    consulta = mensaje.text.strip().lower()
-    if len(consulta) < 4:
-        return
-
-    resultados = list(coleccion_libros.find({"busqueda": {"$regex": consulta}}).limit(5))
-
-    if resultados:
-        botones = []
-        for libro in resultados:
-            botones.append([InlineKeyboardButton(text=f"📥 {libro['titulo']}", url=libro['enlace'])])
-        
-        teclado = InlineKeyboardMarkup(botones)
-        await mensaje.reply_text(
-            f"📚 Encontré estos libros para {mensaje.text}:",
-            reply_markup=teclado
-        )
-    else:
-        await mensaje.reply_text(
-            f"❌ No encontré '{mensaje.text}' en la biblioteca todavía. Verifica que esté bien escrito o espera a que la administradora lo suba."
-        )
-
-def main():
-    threading.Thread(target=iniciar_web, daemon=True).start()
-    app = Application.builder().token(TOKEN).build()
-    app.add_handler(CommandHandler("id", ver_id))
-    app.add_handler(CommandHandler("ayuda", enviar_ayuda))
-    app.add_handler(CommandHandler("borrar", borrar_libro))
-    app.add_handler(CommandHandler("duplicados", limpiar_duplicados))
-    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, bienvenida_nuevo))
-    app.add_handler(MessageHandler(filters.Document.ALL, indexar_libro))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, buscar_libro))
-    app.run_polling()
-
-if __name__ == "__main__":
-    main()
